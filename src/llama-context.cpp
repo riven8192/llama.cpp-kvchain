@@ -4162,8 +4162,13 @@ size_t llama_context::state_seq_set_data(llama_seq_id seq_id, const uint8_t * sr
     // apply() path would only notice at the next decode. invalidate the graph
     // result NOW: the next decode must rebuild it, or it sizes its windows
     // (qwen4exp QSA) from a stale n_kv and asserts.
+    // v1.2.0: process_ubatch derefs the gf_res_prev entries unconditionally
+    // (res->get_gf(), res->can_reuse()), so the objects must STAY ALIVE -
+    // clear their contents with res->reset(), never drop the unique_ptr
+    // (a null entry would be dereferenced by the next decode). this is the
+    // same pattern the scheduler-reset and graph-rebuild paths use.
     for (auto & res : gf_res_prev) {
-        res.reset();
+        res->reset();
     }
     gf_res_prev_active = nullptr;
 
@@ -4222,8 +4227,9 @@ size_t llama_context::state_seq_get_data_window(llama_seq_id seq_id, uint8_t * d
 
 size_t llama_context::state_seq_set_data_window(llama_seq_id seq_id, const uint8_t * src, size_t size, llama_state_seq_flags flags, llama_pos pos_lo, llama_pos pos_limit) {
     // see state_seq_set_data: invalidate the graph result after an out-of-band restore
+    // (res->reset(), NOT res.reset() - the objects must stay alive; see there)
     for (auto & res : gf_res_prev) {
-        res.reset();
+        res->reset();
     }
     gf_res_prev_active = nullptr;
 
@@ -5583,9 +5589,11 @@ void llama_kvchain_invalidate_graph(const struct llama_context * ctx) {
     // the graph sizes its windows (qwen4exp QSA) from the cache n_kv at build time,
     // and a stale graph would assert or read out of bounds.
     // const_cast: the API takes a const ctx * like the rest of the kv-chain helpers.
+    // res->reset(), NOT res.reset(): process_ubatch derefs the entries
+    // unconditionally (see state_seq_set_data).
     auto * c = const_cast<struct llama_context *>(ctx);
     for (auto & res : c->gf_res_prev) {
-        res.reset();
+        res->reset();
     }
     c->gf_res_prev_active = nullptr;
 }
