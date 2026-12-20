@@ -16,9 +16,10 @@
 declare -a MODELS=(
 	"Qwen3.8-27B|32|unsloth/Qwen3.8-27B-GGUF:UD-Q8_K_XL"
 	"DSV4F|128|unsloth/DeepSeek-V4-Flash-0731-GGUF:UD-IQ3_S"
-	"Qwen3.8-FN|32|unsloth/Qwen3.8-Flash-Next-GGUF:UD-Q4_K_XL"
+	"Qwen3.8-FN|32|unsloth/Qwen3.8-Flash-Next-GGUF:UD-Q6_K_XL"
 )
 
+test="${1:-}"
 RESULTS=()
 
 run_combo() { # $1=model-name $2=ubs $3=hf-ref $4=parallel
@@ -26,7 +27,7 @@ run_combo() { # $1=model-name $2=ubs $3=hf-ref $4=parallel
 	local logf="./.unittest-output-${name}-p${par}.log"
 	echo "=== ${name} (ub=${ubs}, parallel=${par}) -> ${logf} ==="
 	env LLAMA_PARALLEL="${par}" LLAMA_UBATCH="${ubs}" LLAMA_BATCH="${ubs}" LLAMA_HF_REF="${ref}" \
-		./llama_unittests.sh 2>&1 | tee "${logf}"
+		./llama_unittests.sh $test  2>&1 | tee "${logf}"
 	# capture the SUITE's exit code (not tee's) from the pipeline. must be done on
 	# the SAME command as the expansion: a separate `local rc` line would run first
 	# and reset $PIPESTATUS to 0 (local's own exit), masking a failing suite.

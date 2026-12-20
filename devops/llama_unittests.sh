@@ -127,6 +127,13 @@ make_exact_prompt_len() {
 		fi
 		# the double space is intentional (same as: "... ${BASE:0:0} ...")
 		got="$(count_prompt_tokens "${prompt_try}  ${prompt_suffix}")"
+		# an EMPTY count means the server is dead or the request failed - without
+		# this guard the loop below spins forever re-sending prompts (the `[` tests
+		# all evaluate false on an empty string and the loop never breaks).
+		if [ -z "${got}" ] ; then
+			echo "make_exact_prompt_len: EMPTY token count (server dead?) target=${target}" >&2
+			exit 14
+		fi
 		if [ "${got}" -ge "${target}" ] ; then
 			break
 		fi
@@ -138,6 +145,10 @@ make_exact_prompt_len() {
 	while : ; do
 		prompt_sized="${prompt_smaller} ${prompt_base:0:${sublen}} ${prompt_suffix}"
 		got="$(count_prompt_tokens "${prompt_sized}")"
+		if [ -z "${got}" ] ; then
+			echo "make_exact_prompt_len: EMPTY token count (server dead?) target=${target}" >&2
+			exit 14
+		fi
 		if [ "${got}" -gt $(( target + 10 )) ] ; then sublen=$(( sublen - 20 ))
 		elif [ "${got}" -lt $(( target - 10 )) ] ; then sublen=$(( sublen + 20 ))
 		elif [ "${got}" -gt $(( target + 5 )) ] ; then sublen=$(( sublen - 10 ))
@@ -155,7 +166,12 @@ construct_fixed_size_prompt() {
 	local hash="$(echo "${model}-${size}-v3" | md5sum - | awk '{print $1}')"
 	local filename="${DEVS}/.fixed-size-prompt-${hash}.txt"
 	if [ ! -f "${filename}" ] ; then
-		make_exact_prompt_len "${size}" >"${filename}"
+		if ! make_exact_prompt_len "${size}" >"${filename}" ; then
+			# do not cache the empty/partial fixture of a failed sizing
+			rm -f "${filename}"
+			echo "construct_fixed_size_prompt: sizing failed for ${size} (server dead?)" >&2
+			exit 14
+		fi
 	fi
 	cat "${filename}"
 }

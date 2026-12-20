@@ -1,9 +1,11 @@
 # Hash-chain KV cache — current state
 
-Base: llama.cpp **v0.6.0** (tag `v0.6.0`, 69ecae922), branch `hash-chain-kv`
-(fork `github.com/riven8192/llama.cpp-kvchain`). A local hack, not upstream-grade
-— see `../../docs/project-plan.md` for the design intent. The CODE is the source
-of truth for HOW things work; this file holds what/where + test status + quirks.
+Base: llama.cpp **v1.2.0** (tag `v1.2.0` -> commit 7b923e60a), branch
+`hash-chain-kv` (fork `github.com/riven8192/llama.cpp-kvchain`). Migrated from
+v0.6.0 (merge `d52995aca`; the one real migration breakage — a post-restore
+SIGSEGV — fixed in `96b0c653e`, see §6). A local hack, not upstream-grade — see
+`../../docs/project-plan.md` for the design intent. The CODE is the source of
+truth for HOW things work; this file holds what/where + test status + quirks.
 
 What it does: during prefill, after each completed `--ubatch`-sized chunk the
 slot's KV state for that chunk is streamed to disk. On a later request (even after
@@ -157,8 +159,10 @@ each combo's exit code from the pipeline (via `PIPESTATUS`, since a bare
 re-running), then prints a per-combo PASS/FAIL table and exits non-zero on any
 failure.
 
-Current status: **all 6 combos PASS** (no segfaults, the qwen4exp cell-for-cell
-assert never fires).
+Current status: **all 6 combos PASS** on the v1.2.0 base (no segfaults, the
+qwen4exp cell-for-cell assert never fires). The Flash-Next combo runs
+`UD-Q6_K_XL` (the daily-driver model): v1.2.0's `-hf` resolver is
+revision-strict (see §6) and `UD-Q4_K_XL` is only in older cached snapshots.
 
 The suite is one server session; the active `check_*` blocks are at the bottom of
 `llama_unittests.sh`. The oracle: a restore must be byte-identical to the
@@ -194,6 +198,23 @@ Short responses match byte-for-byte. Low priority.
 
 ## 6. Quirks / gotchas
 
+- **v1.2.0 graph invalidation**: `process_ubatch` derefs the `gf_res_prev`
+  entries unconditionally — the kv-chain restore invalidation must keep the
+  objects alive and clear their contents (`res->reset()`), never drop the
+  unique_ptr (`res.reset()` nulls them -> SIGSEGV in `can_reuse` on the first
+  decode after a restore; the one real v1.2.0 migration breakage).
+- **v1.2.0's `-hf` resolver is revision-strict**: it resolves against the
+  repo's current HEAD-ref snapshot only (`refs/main`); a quant that exists
+  only in older cached snapshots is unresolvable (this hit the FN combo's
+  `UD-Q4_K_XL` -> the test model is `UD-Q6_K_XL` now, which is in the HEAD
+  snapshot).
+- **`E gguf_init_from_file: failed to open GGUF file ''` is benign**: v1.2.0
+  prints it on successful loads too (an empty sidecar-path probe; confirmed
+  against upstream v1.2.0 + qwen4). Do not chase it.
+- **v1.2.0 task types (TTS / TRANSCRIBE_RT / REALTIME)**: the kv-chain hash
+  chain / save hook / restore are COMPLETION-task only. TTS/RT slots with
+  kv-chain enabled are untested and out of scope (the fork's purpose is
+  prefix caching for chat completions).
 - `--parallel > 1`: `n_seq_max` (= `--parallel`) is baked into the ROOT HASH, so a
   chunk file from a server with a different `--parallel` is a CLEAN MISS.
   Cross-parallel REUSE of chunk files is deliberately unsupported (the `.rscache`
