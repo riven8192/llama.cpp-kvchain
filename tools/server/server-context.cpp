@@ -4254,10 +4254,15 @@ private:
                             break;
                     }
                 }
-                for (auto * s : prefill_chunk)   SRV_INF("kv-chain[slots]: slot %d is prefill-chunk\n",   s->id);
-                for (auto * s : prefill_partial) SRV_INF("kv-chain[slots]: slot %d is prefill-partial\n", s->id);
-                for (auto * s : gen_and_draft)   SRV_INF("kv-chain[slots]: slot %d is gen-n-draft\n",     s->id);
-                for (auto * s : idle_state)      SRV_INF("kv-chain[slots]: slot %d is idle (%s)\n",       s->id, kv_chain_state_name(s->state));
+                // all per-iteration kv-chain pre_decode traces ([slots]/[pick]/[batch]/
+                // [deferred]/[fill]) are DBG, not INF: at high decode rates (Qwen4 -p4:
+                // hundreds of iterations/s) the per-iteration log volume measurably slows
+                // decode. -lv 5 (DEBUG) brings them back; the log macros skip arg
+                // formatting below the threshold, so DBG costs nothing at the default.
+                for (auto * s : prefill_chunk)   SRV_DBG("kv-chain[slots]: slot %d is prefill-chunk\n",   s->id);
+                for (auto * s : prefill_partial) SRV_DBG("kv-chain[slots]: slot %d is prefill-partial\n", s->id);
+                for (auto * s : gen_and_draft)   SRV_DBG("kv-chain[slots]: slot %d is gen-n-draft\n",     s->id);
+                for (auto * s : idle_state)      SRV_DBG("kv-chain[slots]: slot %d is idle (%s)\n",       s->id, kv_chain_state_name(s->state));
                 for (auto * s : unexpected) {
                     const int64_t uraw  = s->task ? (int64_t) s->task->n_tokens() - (int64_t) s->prompt.n_tokens() : -1;
                     const int64_t urest = (s->state == SLOT_STATE_STARTED) ? (int64_t) (s->kv_chain_hashes.size() * ubs) : 0;
@@ -4282,14 +4287,14 @@ private:
                 if (prioritizeExclJob) {
                     const size_t idx = std::uniform_int_distribution<size_t>(0, prefill_chunk.size() - 1)(rng);
                     kv_chain_slots_to_incorporate.push_back(prefill_chunk[idx]);
-                    SRV_INF("kv-chain[pick]: slot %d has exclusivity (%zu chunk slots eligible)\n",
+                    SRV_DBG("kv-chain[pick]: slot %d has exclusivity (%zu chunk slots eligible)\n",
                             prefill_chunk[idx]->id, prefill_chunk.size());
                 } else {
                     kv_chain_slots_to_incorporate.insert(kv_chain_slots_to_incorporate.end(),
                             prefill_partial.begin(), prefill_partial.end());
                     kv_chain_slots_to_incorporate.insert(kv_chain_slots_to_incorporate.end(),
                             gen_and_draft.begin(), gen_and_draft.end());
-                    SRV_INF("kv-chain[pick]: %zu partial prefill + %zu decode slot(s) mix freely\n",
+                    SRV_DBG("kv-chain[pick]: %zu partial prefill + %zu decode slot(s) mix freely\n",
                             prefill_partial.size(), gen_and_draft.size());
                 }
             }
@@ -4456,7 +4461,7 @@ private:
                 std::find(kv_chain_slots_to_incorporate.begin(), kv_chain_slots_to_incorporate.end(), &slot)
                 == kv_chain_slots_to_incorporate.end()) {
                 const server_slot * excl = kv_chain_slots_to_incorporate.empty() ? nullptr : kv_chain_slots_to_incorporate[0];
-                SRV_INF("kv-chain[deferred]: slot %d decode skipped this iteration - chunk_slot %d owns the batch\n",
+                SRV_DBG("kv-chain[deferred]: slot %d decode skipped this iteration - chunk_slot %d owns the batch\n",
                         slot.id, excl ? excl->id : -1);
                 return;
             }
@@ -4481,7 +4486,7 @@ private:
                     == kv_chain_slots_to_incorporate.end()) {
                     if (slot.is_processing()) {
                         const server_slot * excl = kv_chain_slots_to_incorporate.empty() ? nullptr : kv_chain_slots_to_incorporate[0];
-                        SRV_INF("kv-chain[fill]: slot %d [%s] HELD OUT (chunk_slot=%d owns batch)\n",
+                        SRV_DBG("kv-chain[fill]: slot %d [%s] HELD OUT (chunk_slot=%d owns batch)\n",
                                 slot.id, kv_chain_state_name(slot.state), excl ? excl->id : -1);
                     }
                     return;
@@ -5386,7 +5391,7 @@ private:
                 desc += string_format("s%d:%d(p%d/o%d,pos[%d..%d],poff=%d)", sid, a.n, a.n_prompt, a.n_out,
                         a.n ? a.pmin : -1, a.n ? a.pmax : -1, poff);
             }
-            SRV_INF("kv-chain[batch]: size=%d slotsToIncorporate=%zu  %s\n",
+            SRV_DBG("kv-chain[batch]: size=%d slotsToIncorporate=%zu  %s\n",
                     batch.size(), kv_chain_slots_to_incorporate.size(), desc.c_str());
         }
 
