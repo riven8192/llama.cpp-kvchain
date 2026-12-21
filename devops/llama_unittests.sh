@@ -228,6 +228,23 @@ require_cached_tokens() {
 	require_stat "$1" cached_tokens "$2"
 }
 
+require_cached_tokens_one_of() { # $1 = label, $2.. = accepted cached_tokens values
+	local label="$1"; shift
+	local actual
+	actual="$(get_stat "${label}" "cached_tokens")"
+	if [ -z "${actual}" ] ; then
+		record 1 "${label}: cached_tokens == one of {$*} (stat line missing - server dead?)"
+		return
+	fi
+	for expected in "$@" ; do
+		if [ "${expected}" = "${actual}" ] ; then
+			record 0 "${label}: cached_tokens == ${expected}"
+			return
+		fi
+	done
+	record 1 "${label}: cached_tokens == one of {$*} (got: ${actual})"
+}
+
 require_response_tokens() {
 	require_stat "$1" response_tokens "$2"
 }
@@ -382,7 +399,7 @@ check_restore() {
 
 
 check_fork() {
-	echo "=== forked: A/A/B/B hash-chain fork (expected 0 / 352 / 96 / 352) ==="
+	echo "=== forked: A/A/B/B hash-chain fork (expected 0 / 352 / 96-or-128 / 352) ==="
 	# B shares A's first 3 chunks (96 tokens), then diverges. a wrong hash chain
 	# (whole-prompt hashing, no fork, stale chain) yields a different 4-tuple.
 	flush_cache
@@ -394,7 +411,13 @@ check_fork() {
 	require_cached_tokens "fork-a2" "$(calc_cached_tokens_from_prompt_tokens "$(get_stat fork-a1 prompt_tokens)")"
 
 	do_prompt "fork-b1" "${PROMPT_7L_B}"
-	require_cached_tokens "fork-b1" 96 # fails on DSV4F
+	# the shared prefix length is tokenizer-dependent: the char-500 splice covers
+	# 3 chunks (96) with the Qwen3.8 tokenizer, 4 chunks (128) with Qwen4's finer
+	# one - accept either, extend the list for future archs. what must NEVER
+	# appear: 0 (no sharing found = broken chain) or a full restore (stale /
+	# whole-prompt chain). (still skipped on DSV4F's -ub 128: there the shared
+	# prefix is below one chunk, so the check is meaningless.)
+	require_cached_tokens_one_of "fork-b1" 96 128
 
 	do_prompt "fork-b2" "${PROMPT_7L_B}"
 	require_cached_tokens "fork-b2" "$(calc_cached_tokens_from_prompt_tokens "$(get_stat fork-b1 prompt_tokens)")"
@@ -491,11 +514,21 @@ check_coherence() {
 
 	FILLER="$( cat "${DEVS}/prompt_30k.txt" | tail -n 50 )"
 	PASSAGE="$( cat "${DEVS}/prompt_7sentences.txt" )"
-	PROMPT="---- the following is **filler** to test output coherence in a fork of llama.cpp ----
-		${FILLER}
-		---- now the real test ----
-		please repeat this entire passage exactly, word for word, with no additions or omissions:
-		'${PASSAGE}'"
+	PROMPT="# TASK
+You are given two blocks of arbitrary text.
+- Block 1: text to be ignored.
+- Block 2: text to be repeated verbatim
+The goal is to repeat 'Block 2' in the response.
+
+This is a unit-test, check the internals of the fork of llama.cpp, on which you are executed.
+There is a new kv-cache strategy active, for which we need to test whether the data restored from disk to VRAM is restored correctly.
+
+# Block 1
+'${FILLER}'
+
+# Block 2
+'${PASSAGE}'
+"
 
 	do_prompt "coherence-a" "${PROMPT}"
 	require_cached_tokens "coherence-a" 0

@@ -17,6 +17,7 @@ declare -a MODELS=(
 	"Qwen3.8-27B|32|unsloth/Qwen3.8-27B-GGUF:UD-Q8_K_XL"
 	"DSV4F|128|unsloth/DeepSeek-V4-Flash-0731-GGUF:UD-IQ3_S"
 	"Qwen3.8-FN|32|unsloth/Qwen3.8-Flash-Next-GGUF:UD-Q6_K_XL"
+	"Qwen4|32|unsloth/Qwen4-35B-A3B-GGUF:Q8_0"
 )
 
 test="${1:-}"

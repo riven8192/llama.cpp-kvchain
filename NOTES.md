@@ -14,8 +14,9 @@ disk and prefills only the remainder. Prefill on this hardware costs minutes; a
 restore costs seconds. That asymmetry is the whole point.
 
 The model under test is selected via `LLAMA_HF_REF` in `devops/env.sh` (passed to
-llama-server as `-hf`). Three archs are supported and tested: Qwen3.8-27B,
-Qwen3.8-Flash-Next (arch `qwen4exp`), and DSV4F (arch `deepseek4`). See §3.
+llama-server as `-hf`). Four models are supported and tested: Qwen3.8-27B,
+Qwen3.8-Flash-Next and Qwen4-35B-A3B (both arch `qwen4exp`), and DSV4F (arch
+`deepseek4`). See §3.
 
 ## 1. On-disk layout
 
@@ -128,6 +129,10 @@ files become a clean miss instead of a mis-parse. Current value:
   (`llama_kvchain_invalidate_graph`) because qwen4exp QSA sizes its windows from
   `n_kv` at graph-build time.
 
+  Qwen4-35B-A3B also reports arch `qwen4exp` — it is covered by this same
+  path with NO code changes (verified: the 3-file layout saves, restores,
+  and the concurrent idx restore all work; see §5/§6).
+
 ## 4. Config + eviction
 
 - `--kv-chain-dir <path>` — empty/unset = feature OFF (zero behavior change).
@@ -152,7 +157,8 @@ files become a clean miss instead of a mis-parse. Current value:
 
 Run the whole matrix with `devops/llama_unittests_models.sh`. It runs
 `devops/llama_unittests.sh` once per (model × parallel) — 27B `-ub 32`, DSV4F
-`-ub 128`, Flash-Next `-ub 32`, each at `--parallel 1` and `2` — and captures
+`-ub 128`, Flash-Next `-ub 32`, Qwen4 `-ub 32`, each at `--parallel 1` and
+`2` — and captures
 each combo's exit code from the pipeline (via `PIPESTATUS`, since a bare
 `| tee` reports tee's exit and masks a failing suite), teeing each to
 `.unittest-output-<model>-p<par>.log` (gitignored; grep those instead of
@@ -163,6 +169,10 @@ Current status: **all 6 combos PASS** on the v1.2.0 base (no segfaults, the
 qwen4exp cell-for-cell assert never fires). The Flash-Next combo runs
 `UD-Q6_K_XL` (the daily-driver model): v1.2.0's `-hf` resolver is
 revision-strict (see §6) and `UD-Q4_K_XL` is only in older cached snapshots.
+The Qwen4 pair is verified piecewise on the merged build (initial probe run
++ dedicated `fork` and `coherence` runs, p1+p2 all green), NOT yet as a
+single full-suite run — the probe's two FAIL classes were test-side, not
+kv-chain (see §6).
 
 The suite is one server session; the active `check_*` blocks are at the bottom of
 `llama_unittests.sh`. The oracle: a restore must be byte-identical to the
@@ -215,6 +225,16 @@ Short responses match byte-for-byte. Low priority.
   chain / save hook / restore are COMPLETION-task only. TTS/RT slots with
   kv-chain enabled are untested and out of scope (the fork's purpose is
   prefix caching for chat completions).
+- **Qwen4-35B-A3B** (arch `qwen4exp`, same path as Flash-Next): two
+  test-side caveats, zero code changes. (a) Its tokenizer is finer than
+  Qwen3.8's, so the fork check's shared-prefix constant is
+  tokenizer-dependent — `require_cached_tokens_one_of` accepts `{96, 128}`
+  for fork-b1 (extend the list per arch; a 0 or a FULL restore must NEVER
+  appear there — that would mean a broken/stale chain). (b) Its safety
+  tuning refuses verbatim-repetition prompts framed as "ignore the above /
+  the real test" (reads them as prompt injection — fails the NO-restore
+  prime too, so it is model behavior, not kv-chain); the coherence prompt
+  states the goal up front and labels the blocks instead.
 - `--parallel > 1`: `n_seq_max` (= `--parallel`) is baked into the ROOT HASH, so a
   chunk file from a server with a different `--parallel` is a CLEAN MISS.
   Cross-parallel REUSE of chunk files is deliberately unsupported (the `.rscache`
