@@ -315,3 +315,10 @@ Short responses match byte-for-byte. Low priority.
   — session-start helpers (see `../../docs/project-plan.md` "Next step").
 - `git_push.sh` — pushes with the token read from `github-key.txt` (inline, never
   stored in `.git/config`).
+- `llama_deploy.sh` — copies `build-vulkan/` to `~/llama.cpp-kvlive/` (the live
+  service tree; its `kvcache/` is retained). FAIL-FAST: refuses to run while
+  ANY process's exe lives inside the deploy tree (`/proc/*/exe` scan; a
+  `(deleted)` exe from a previous deploy matches too) — a blind deploy deletes
+  the mapped binary out from under a running service (that actually happened:
+  a service ran on a deleted inode for a while). Stop the service, deploy,
+  restart. Do not deploy without checking.
