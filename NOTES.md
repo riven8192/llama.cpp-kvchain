@@ -235,6 +235,13 @@ Short responses match byte-for-byte. Low priority.
   the real test" (reads them as prompt injection — fails the NO-restore
   prime too, so it is model behavior, not kv-chain); the coherence prompt
   states the goal up front and labels the blocks instead.
+- **`.github/workflows` is pinned to the pre-v1.2.0 state**: the fork's push
+  token lacks the `workflows` scope, and GitHub rejects any push whose DIFF
+  touches workflow files (net tree-vs-tree, not per-commit). The v1.2.0 merge
+  adopted upstream CI -> the push was rejected -> fixed by reverting
+  `.github/workflows` to the old-tip content (`d5fcc80ba`). The fork does not
+  use CI. Any future upstream merge that brings workflows along must re-apply
+  that revert BEFORE pushing, or the push will be rejected again.
 - `--parallel > 1`: `n_seq_max` (= `--parallel`) is baked into the ROOT HASH, so a
   chunk file from a server with a different `--parallel` is a CLEAN MISS.
   Cross-parallel REUSE of chunk files is deliberately unsupported (the `.rscache`
